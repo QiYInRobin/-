@@ -1,0 +1,734 @@
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib import rcParams
+rcParams['font.family'] = 'sans-serif'
+rcParams['font.sans-serif'] = ['Microsoft YaHei']
+# ==================== 1. 基础组件：激活函数和损失函数 ====================
+
+class ActivationFunctions:
+    """激活函数集合（纯NumPy实现）"""
+    @staticmethod
+    def sigmoid(x):
+        x = np.clip(x, -500, 500)  # 防止数值溢出
+        return 1 / (1 + np.exp(-x))
+    
+    @staticmethod
+    def sigmoid_derivative(x):
+        sig = ActivationFunctions.sigmoid(x)
+        return sig * (1 - sig)
+    
+    @staticmethod
+    def relu(x):
+        return np.maximum(0, x)
+    
+    @staticmethod
+    def relu_derivative(x):
+        return (x > 0).astype(float)
+    
+    @staticmethod
+    def tanh(x):
+        return np.tanh(x)
+    
+    @staticmethod
+    def tanh_derivative(x):
+        return 1 - np.tanh(x) ** 2
+    
+    @staticmethod
+    def softmax(x):
+        # 数值稳定性处理
+        exp_x = np.exp(x - np.max(x, axis=1, keepdims=True))
+        return exp_x / np.sum(exp_x, axis=1, keepdims=True)
+    
+    @staticmethod
+    def linear(x):
+        return x
+    
+    @staticmethod
+    def linear_derivative(x):
+        return np.ones_like(x)
+    
+class LossFunctions:
+    """损失函数集合（纯NumPy实现）"""
+    @staticmethod
+    def mse(y_true, y_pred):
+        """均方误差损失函数"""
+        return np.mean((y_true - y_pred) ** 2)
+    
+    @staticmethod
+    def mse_derivative(y_true, y_pred):
+        """均方误差的导数"""
+        return 2 * (y_pred - y_true) / y_true.size
+    
+    @staticmethod
+    def binary_cross_entropy(y_true, y_pred, epsilon=1e-15):
+        """二元交叉熵损失函数"""
+        y_pred = np.clip(y_pred, epsilon, 1 - epsilon)
+        return -np.mean(y_true * np.log(y_pred) + (1 - y_true) * np.log(1 - y_pred))
+    
+    @staticmethod
+    def binary_cross_entropy_derivative(y_true, y_pred, epsilon=1e-15):
+        """二元交叉熵的导数"""
+        y_pred = np.clip(y_pred, epsilon, 1 - epsilon)
+        return (y_pred - y_true) / (y_pred * (1 - y_pred) * y_true.shape[0])
+    
+    @staticmethod
+    def cross_entropy(y_true, y_pred, epsilon=1e-15):
+        """多分类交叉熵损失函数"""
+        y_pred = np.clip(y_pred, epsilon, 1 - epsilon)
+        return -np.mean(np.sum(y_true * np.log(y_pred), axis=1))
+    
+    @staticmethod
+    def cross_entropy_derivative(y_true, y_pred, epsilon=1e-15):
+        """多分类交叉熵的导数"""
+        y_pred = np.clip(y_pred, epsilon, 1 - epsilon)
+        return (y_pred - y_true) / y_true.shape[0]
+    
+
+# ==================== 2. 数据生成（纯NumPy） ====================
+
+def generate_linear_data(n_samples=200, n_features=2, n_classes=2, random_seed=42):
+    """生成线性可分数据"""
+    np.random.seed(random_seed)
+    
+    if n_classes == 2:
+        # 二分类数据
+        n_samples_per_class = n_samples // 2
+        
+        # 第一个类别的数据
+        mean1 = np.array([1, 1])
+        cov1 = np.array([[1, 0.3], [0.3, 1]])
+        X1 = np.random.multivariate_normal(mean1, cov1, n_samples_per_class)
+        y1 = np.zeros(n_samples_per_class)
+        
+        # 第二个类别的数据
+        mean2 = np.array([4, 4])
+        cov2 = np.array([[1, -0.3], [-0.3, 1]])
+        X2 = np.random.multivariate_normal(mean2, cov2, n_samples - n_samples_per_class)
+        y2 = np.ones(n_samples - n_samples_per_class)
+        
+        X = np.vstack([X1, X2])
+        y = np.hstack([y1, y2])
+    
+    else:
+        # 多分类数据
+        X = []
+        y = []
+        n_samples_per_class = n_samples // n_classes
+        
+        for class_idx in range(n_classes):
+            angle = class_idx * 2 * np.pi / n_classes
+            mean = np.array([3*np.cos(angle), 3*np.sin(angle)])
+            cov = np.eye(2) * 0.7
+            
+            X_class = np.random.multivariate_normal(mean, cov, n_samples_per_class)
+            y_class = np.ones(n_samples_per_class) * class_idx
+            
+            X.append(X_class)
+            y.append(y_class)
+        
+        X = np.vstack(X)
+        y = np.hstack(y)
+    
+    # 打乱数据
+    indices = np.arange(n_samples)
+    np.random.shuffle(indices)
+    
+    return X[indices], y[indices].astype(int)
+
+def generate_xor_data(n_samples=200, noise=0.1, random_seed=42):
+    """生成XOR（异或）数据"""
+    np.random.seed(random_seed)
+    
+    n_samples_per_quadrant = n_samples // 4
+    
+    # 四个象限的数据
+    X1 = np.random.randn(n_samples_per_quadrant, 2) * 0.3 + np.array([1, 1])
+    y1 = np.zeros(n_samples_per_quadrant)
+    
+    X2 = np.random.randn(n_samples_per_quadrant, 2) * 0.3 + np.array([-1, -1])
+    y2 = np.zeros(n_samples_per_quadrant)
+    
+    X3 = np.random.randn(n_samples_per_quadrant, 2) * 0.3 + np.array([-1, 1])
+    y3 = np.ones(n_samples_per_quadrant)
+    
+    X4 = np.random.randn(n_samples_per_quadrant, 2) * 0.3 + np.array([1, -1])
+    y4 = np.ones(n_samples_per_quadrant)
+    
+    X = np.vstack([X1, X2, X3, X4])
+    y = np.hstack([y1, y2, y3, y4])
+    
+    # 添加噪声
+    X += np.random.randn(n_samples, 2) * noise
+    
+    # 打乱数据
+    indices = np.arange(n_samples)
+    np.random.shuffle(indices)
+    
+    return X[indices], y[indices].astype(int)
+
+def generate_spiral_data(n_samples=300, n_classes=3, noise=0.1, random_seed=42):
+    """生成螺旋数据"""
+    np.random.seed(random_seed)
+    
+    n_samples_per_class = n_samples // n_classes
+    X = []
+    y = []
+    
+    for class_idx in range(n_classes):
+        r = np.linspace(0.0, 4, n_samples_per_class)
+        t = np.linspace(class_idx * 4, (class_idx + 1) * 4, n_samples_per_class)
+        
+        # 添加随机噪声
+        t += np.random.randn(n_samples_per_class) * noise
+        
+        # 生成螺旋点
+        x1 = r * np.sin(t)
+        x2 = r * np.cos(t)
+        
+        X_class = np.column_stack([x1, x2])
+        y_class = np.ones(n_samples_per_class) * class_idx
+        
+        X.append(X_class)
+        y.append(y_class)
+    
+    X = np.vstack(X)
+    y = np.hstack(y)
+    
+    # 打乱数据
+    indices = np.arange(n_samples)
+    np.random.shuffle(indices)
+    
+    return X[indices], y[indices].astype(int)
+
+def generate_circle_data(n_samples=200, random_seed=42):
+    """生成同心圆数据"""
+    np.random.seed(random_seed)
+    
+    n_samples_per_class = n_samples // 2
+    
+    # 内圆（类别0）
+    radius1 = 2
+    theta1 = np.random.rand(n_samples_per_class) * 2 * np.pi
+    r1 = np.random.randn(n_samples_per_class) * 0.2 + radius1
+    
+    X1 = np.column_stack([r1 * np.cos(theta1), r1 * np.sin(theta1)])
+    y1 = np.zeros(n_samples_per_class)
+    
+    # 外圆（类别1）
+    radius2 = 5
+    theta2 = np.random.rand(n_samples - n_samples_per_class) * 2 * np.pi
+    r2 = np.random.randn(n_samples - n_samples_per_class) * 0.2 + radius2
+    
+    X2 = np.column_stack([r2 * np.cos(theta2), r2 * np.sin(theta2)])
+    y2 = np.ones(n_samples - n_samples_per_class)
+    
+    X = np.vstack([X1, X2])
+    y = np.hstack([y1, y2])
+    
+    # 打乱数据
+    indices = np.arange(n_samples)
+    np.random.shuffle(indices)
+    
+    return X[indices], y[indices].astype(int)
+
+# ==================== 3. 感知机模型 ====================
+
+class Perceptron:
+    """感知机模型"""
+    def __init__(self, learning_rate=0.01, n_iters=1000):
+        self.lr = learning_rate
+        self.n_iters = n_iters
+        self.weights = None
+        self.bias = None
+        self.loss_history = []
+    
+    def fit(self, X, y):
+        n_samples, n_features = X.shape
+        self.weights = np.zeros(n_features)
+        self.bias = 0
+        y_ = np.where(y <= 0, -1, 1)
+        
+        for epoch in range(self.n_iters):
+            errors = 0
+            total_loss = 0
+            
+            for idx in range(n_samples):
+                linear_output = np.dot(X[idx], self.weights) + self.bias
+                y_pred = np.sign(linear_output)
+                
+                if y_[idx] * linear_output <= 0:
+                    self.weights += self.lr * y_[idx] * X[idx]
+                    self.bias += self.lr * y_[idx]
+                    errors += 1
+                
+                loss = max(0, -y_[idx] * linear_output)
+                total_loss += loss
+            
+            self.loss_history.append(total_loss / n_samples)
+            
+            if errors == 0:
+                print(f"感知机在 {epoch} 轮后收敛")
+                break
+    
+    def predict(self, X):
+        linear_output = np.dot(X, self.weights) + self.bias
+        return np.where(linear_output >= 0, 1, 0)
+    
+    # ==================== 4. 逻辑回归模型 ====================
+
+class LogisticRegression:
+    """逻辑回归模型"""
+    def __init__(self, learning_rate=0.01, n_iters=1000):
+        self.lr = learning_rate
+        self.n_iters = n_iters
+        self.weights = None
+        self.bias = None
+        self.loss_history = []
+    
+    def fit(self, X, y):
+        n_samples, n_features = X.shape
+        self.weights = np.zeros(n_features)
+        self.bias = 0
+        
+        for epoch in range(self.n_iters):
+            linear_output = np.dot(X, self.weights) + self.bias
+            y_pred = ActivationFunctions.sigmoid(linear_output)
+            
+            loss = LossFunctions.binary_cross_entropy(y, y_pred)
+            self.loss_history.append(loss)
+            
+            dw = np.dot(X.T, (y_pred - y)) / n_samples
+            db = np.sum(y_pred - y) / n_samples
+            
+            self.weights -= self.lr * dw
+            self.bias -= self.lr * db
+            
+            if epoch % 200 == 0:
+                print(f"逻辑回归 - 轮次 {epoch}, 损失: {loss:.4f}")
+    
+    def predict(self, X, threshold=0.5):
+        linear_output = np.dot(X, self.weights) + self.bias
+        y_pred = ActivationFunctions.sigmoid(linear_output)
+        return (y_pred >= threshold).astype(int)
+
+# ==================== 5. Softmax回归模型 ====================
+
+class SoftmaxRegression:
+    """Softmax回归模型"""
+    def __init__(self, learning_rate=0.01, n_iters=1000):
+        self.lr = learning_rate
+        self.n_iters = n_iters
+        self.weights = None
+        self.bias = None
+        self.loss_history = []
+    
+    def fit(self, X, y):
+        n_samples, n_features = X.shape
+        self.n_classes = len(np.unique(y))
+        
+        y_one_hot = np.zeros((n_samples, self.n_classes))
+        y_one_hot[np.arange(n_samples), y] = 1
+        
+        self.weights = np.random.randn(n_features, self.n_classes) * 0.01
+        self.bias = np.zeros(self.n_classes)
+        
+        for epoch in range(self.n_iters):
+            linear_output = np.dot(X, self.weights) + self.bias
+            y_pred = ActivationFunctions.softmax(linear_output)
+            
+            loss = LossFunctions.cross_entropy(y_one_hot, y_pred)
+            self.loss_history.append(loss)
+            
+            dw = np.dot(X.T, (y_pred - y_one_hot)) / n_samples
+            db = np.sum(y_pred - y_one_hot, axis=0) / n_samples
+            
+            self.weights -= self.lr * dw
+            self.bias -= self.lr * db
+            
+            if epoch % 200 == 0:
+                print(f"Softmax回归 - 轮次 {epoch}, 损失: {loss:.4f}")
+    
+    def predict(self, X):
+        linear_output = np.dot(X, self.weights) + self.bias
+        y_pred = ActivationFunctions.softmax(linear_output)
+        return np.argmax(y_pred, axis=1)
+
+# ==================== 6. BP神经网络模型 ====================
+
+class NeuralNetwork:
+    """BP神经网络"""
+    def __init__(self, layers, activation='relu', learning_rate=0.01, n_iters=1000):
+        self.layers = layers
+        self.lr = learning_rate
+        self.n_iters = n_iters
+        
+        if activation == 'relu':
+            self.activation = ActivationFunctions.relu
+            self.activation_derivative = ActivationFunctions.relu_derivative
+        elif activation == 'sigmoid':
+            self.activation = ActivationFunctions.sigmoid
+            self.activation_derivative = ActivationFunctions.sigmoid_derivative
+        else:
+            self.activation = ActivationFunctions.tanh
+            self.activation_derivative = ActivationFunctions.tanh_derivative
+        
+        self.parameters = {}
+        self.initialize_parameters()
+        self.loss_history = []
+    
+    def initialize_parameters(self):
+        np.random.seed(42)
+        for l in range(1, len(self.layers)):
+            scale = np.sqrt(2.0 / self.layers[l-1])
+            self.parameters[f'W{l}'] = np.random.randn(self.layers[l-1], self.layers[l]) * scale
+            self.parameters[f'b{l}'] = np.zeros((1, self.layers[l]))
+    
+    def forward(self, X):
+        cache = {'A0': X}
+        L = len(self.layers) - 1
+        
+        for l in range(1, L):
+            Z = np.dot(cache[f'A{l-1}'], self.parameters[f'W{l}']) + self.parameters[f'b{l}']
+            cache[f'Z{l}'] = Z
+            cache[f'A{l}'] = self.activation(Z)
+        
+        Z_out = np.dot(cache[f'A{L-1}'], self.parameters[f'W{L}']) + self.parameters[f'b{L}']
+        cache[f'Z{L}'] = Z_out
+        
+        if self.layers[-1] == 1:
+            cache[f'A{L}'] = ActivationFunctions.sigmoid(Z_out)
+        else:
+            cache[f'A{L}'] = ActivationFunctions.softmax(Z_out)
+        
+        return cache[f'A{L}'], cache
+    
+    def backward(self, X, y, cache):
+        L = len(self.layers) - 1
+        m = X.shape[0]
+        gradients = {}
+        
+        A_out = cache[f'A{L}']
+        
+        if self.layers[-1] == 1:
+            dZ = A_out - y.reshape(-1, 1)
+        else:
+            y_one_hot = np.zeros((m, self.layers[-1]))
+            y_one_hot[np.arange(m), y] = 1
+            dZ = A_out - y_one_hot
+        
+        gradients[f'dW{L}'] = np.dot(cache[f'A{L-1}'].T, dZ) / m
+        gradients[f'db{L}'] = np.sum(dZ, axis=0, keepdims=True) / m
+        
+        for l in reversed(range(1, L)):
+            dA = np.dot(dZ, self.parameters[f'W{l+1}'].T)
+            dZ = dA * self.activation_derivative(cache[f'Z{l}'])
+            gradients[f'dW{l}'] = np.dot(cache[f'A{l-1}'].T, dZ) / m
+            gradients[f'db{l}'] = np.sum(dZ, axis=0, keepdims=True) / m
+        
+        return gradients
+    
+    def update_parameters(self, gradients):
+        L = len(self.layers) - 1
+        for l in range(1, L+1):
+            self.parameters[f'W{l}'] -= self.lr * gradients[f'dW{l}']
+            self.parameters[f'b{l}'] -= self.lr * gradients[f'db{l}']
+    
+    def fit(self, X, y):
+        for epoch in range(self.n_iters):
+            y_pred, cache = self.forward(X)
+            
+            if self.layers[-1] == 1:
+                loss = LossFunctions.binary_cross_entropy(y, y_pred)
+            else:
+                y_one_hot = np.zeros((len(y), self.layers[-1]))
+                y_one_hot[np.arange(len(y)), y] = 1
+                loss = LossFunctions.cross_entropy(y_one_hot, y_pred)
+            
+            self.loss_history.append(loss)
+            gradients = self.backward(X, y, cache)
+            self.update_parameters(gradients)
+            
+            if epoch % 200 == 0:
+                print(f"神经网络 - 轮次 {epoch}, 损失: {loss:.4f}")
+    
+    def predict(self, X):
+        y_pred, _ = self.forward(X)
+        if self.layers[-1] == 1:
+            return (y_pred >= 0.5).astype(int).flatten()
+        else:
+            return np.argmax(y_pred, axis=1)
+
+# ==================== 7. 可视化函数 ====================
+
+def plot_data(X, y, title="数据分布"):
+    """绘制数据分布"""
+    plt.figure(figsize=(8, 6))
+    scatter = plt.scatter(X[:, 0], X[:, 1], c=y, edgecolors='k', cmap=plt.cm.RdYlBu, alpha=0.7)
+    plt.xlabel('特征 1')
+    plt.ylabel('特征 2')
+    plt.title(title)
+    plt.colorbar(scatter)
+    plt.grid(True, alpha=0.3)
+    plt.show()
+
+def plot_decision_boundary(model, X, y, title):
+    """绘制决策边界"""
+    h = 0.02
+    x_min, x_max = X[:, 0].min() - 0.5, X[:, 0].max() + 0.5
+    y_min, y_max = X[:, 1].min() - 0.5, X[:, 1].max() + 0.5
+    xx, yy = np.meshgrid(np.arange(x_min, x_max, h),
+                         np.arange(y_min, y_max, h))
+    
+    Z = model.predict(np.c_[xx.ravel(), yy.ravel()])
+    Z = Z.reshape(xx.shape)
+    
+    plt.figure(figsize=(8, 6))
+    plt.contourf(xx, yy, Z, alpha=0.8, cmap=plt.cm.RdYlBu)
+    scatter = plt.scatter(X[:, 0], X[:, 1], c=y, edgecolors='k', cmap=plt.cm.RdYlBu)
+    plt.xlabel('特征 1')
+    plt.ylabel('特征 2')
+    plt.title(title)
+    plt.colorbar(scatter)
+    plt.show()
+
+def plot_training_history(model, model_name):
+    """绘制训练历史"""
+    if hasattr(model, 'loss_history'):
+        plt.figure(figsize=(10, 4))
+        plt.plot(model.loss_history)
+        plt.title(f'{model_name} - 训练损失')
+        plt.xlabel('轮次')
+        plt.ylabel('损失')
+        plt.grid(True, alpha=0.3)
+        plt.show()
+
+def evaluate_model(model, X_test, y_test, model_name):
+    """评估模型"""
+    y_pred = model.predict(X_test)
+    accuracy = np.mean(y_pred == y_test)
+    print(f"{model_name} 准确率: {accuracy:.4f}")
+    return accuracy
+
+# ==================== 8. 主演示函数 ====================
+
+def demo_linear_classification():
+    """演示线性分类"""
+    print("="*60)
+    print("线性可分数据分类演示")
+    print("="*60)
+    
+    # 生成线性可分数据
+    X, y = generate_linear_data(n_samples=200, n_classes=2)
+    
+    # 分割训练集和测试集
+    n_train = 150
+    X_train, y_train = X[:n_train], y[:n_train]
+    X_test, y_test = X[n_train:], y[n_train:]
+    
+    # 标准化
+    mean = X_train.mean(axis=0)
+    std = X_train.std(axis=0)
+    X_train = (X_train - mean) / std
+    X_test = (X_test - mean) / std
+    
+    plot_data(X_train, y_train, "训练数据分布")
+    
+    # 1. 感知机
+    print("\n1. 训练感知机...")
+    perceptron = Perceptron(learning_rate=0.01, n_iters=1000)
+    perceptron.fit(X_train, y_train)
+    acc1 = evaluate_model(perceptron, X_test, y_test, "感知机")
+    plot_training_history(perceptron, "感知机")
+    plot_decision_boundary(perceptron, X_train, y_train, "感知机决策边界")
+    
+    # 2. 逻辑回归
+    print("\n2. 训练逻辑回归...")
+    logistic = LogisticRegression(learning_rate=0.1, n_iters=1000)
+    logistic.fit(X_train, y_train)
+    acc2 = evaluate_model(logistic, X_test, y_test, "逻辑回归")
+    plot_training_history(logistic, "逻辑回归")
+    plot_decision_boundary(logistic, X_train, y_train, "逻辑回归决策边界")
+    
+    # 3. 神经网络
+    print("\n3. 训练神经网络...")
+    nn = NeuralNetwork(layers=[2, 10, 5, 1], activation='relu', 
+                       learning_rate=0.01, n_iters=1000)
+    nn.fit(X_train, y_train)
+    acc3 = evaluate_model(nn, X_test, y_test, "神经网络")
+    plot_training_history(nn, "神经网络")
+    plot_decision_boundary(nn, X_train, y_train, "神经网络决策边界")
+    
+    # 比较结果
+    print("\n" + "="*60)
+    print("线性分类性能比较:")
+    print(f"感知机: {acc1:.4f}")
+    print(f"逻辑回归: {acc2:.4f}")
+    print(f"神经网络: {acc3:.4f}")
+    print("="*60)
+
+def demo_nonlinear_classification():
+    """演示非线性分类"""
+    print("\n" + "="*60)
+    print("非线性数据分类演示")
+    print("="*60)
+    
+    # 生成XOR数据
+    X, y = generate_xor_data(n_samples=200)
+    
+    # 分割训练集和测试集
+    n_train = 150
+    X_train, y_train = X[:n_train], y[:n_train]
+    X_test, y_test = X[n_train:], y[n_train:]
+    
+    # 标准化
+    mean = X_train.mean(axis=0)
+    std = X_train.std(axis=0)
+    X_train = (X_train - mean) / std
+    X_test = (X_test - mean) / std
+    
+    plot_data(X_train, y_train, "XOR数据分布")
+    
+    # 1. 逻辑回归（线性模型，应该表现不好）
+    print("\n1. 训练逻辑回归（线性模型）...")
+    logistic = LogisticRegression(learning_rate=0.1, n_iters=1000)
+    logistic.fit(X_train, y_train)
+    acc1 = evaluate_model(logistic, X_test, y_test, "逻辑回归")
+    plot_decision_boundary(logistic, X_train, y_train, "逻辑回归决策边界（线性）")
+    
+    # 2. 神经网络（非线性模型）
+    print("\n2. 训练神经网络（非线性模型）...")
+    nn = NeuralNetwork(layers=[2, 20, 10, 1], activation='tanh', 
+                       learning_rate=0.01, n_iters=2000)
+    nn.fit(X_train, y_train)
+    acc2 = evaluate_model(nn, X_test, y_test, "神经网络")
+    plot_training_history(nn, "神经网络")
+    plot_decision_boundary(nn, X_train, y_train, "神经网络决策边界（非线性）")
+    
+    print("\n" + "="*60)
+    print("非线性分类性能比较:")
+    print(f"逻辑回归（线性）: {acc1:.4f} ← 无法处理非线性")
+    print(f"神经网络（非线性）: {acc2:.4f} ← 可以处理非线性")
+    print("="*60)
+
+def demo_multiclass_classification():
+    """演示多分类"""
+    print("\n" + "="*60)
+    print("多分类问题演示")
+    print("="*60)
+    
+    # 生成3类数据
+    X, y = generate_spiral_data(n_samples=300, n_classes=3)
+    
+    # 分割训练集和测试集
+    n_train = 200
+    X_train, y_train = X[:n_train], y[:n_train]
+    X_test, y_test = X[n_train:], y[n_train:]
+    
+    # 标准化
+    mean = X_train.mean(axis=0)
+    std = X_train.std(axis=0)
+    X_train = (X_train - mean) / std
+    X_test = (X_test - mean) / std
+    
+    plot_data(X_train, y_train, "多分类数据分布（3类）")
+    
+    # 1. Softmax回归
+    print("\n1. 训练Softmax回归...")
+    softmax = SoftmaxRegression(learning_rate=0.1, n_iters=1000)
+    softmax.fit(X_train, y_train)
+    acc1 = evaluate_model(softmax, X_test, y_test, "Softmax回归")
+    plot_training_history(softmax, "Softmax回归")
+    plot_decision_boundary(softmax, X_train, y_train, "Softmax回归决策边界")
+    
+    # 2. 神经网络
+    print("\n2. 训练神经网络...")
+    nn = NeuralNetwork(layers=[2, 30, 20, 3], activation='relu', 
+                       learning_rate=0.01, n_iters=2000)
+    nn.fit(X_train, y_train)
+    acc2 = evaluate_model(nn, X_test, y_test, "神经网络")
+    plot_training_history(nn, "神经网络")
+    plot_decision_boundary(nn, X_train, y_train, "神经网络决策边界")
+    
+    print("\n" + "="*60)
+    print("多分类性能比较:")
+    print(f"Softmax回归: {acc1:.4f}")
+    print(f"神经网络: {acc2:.4f}")
+    print("="*60)
+
+def demo_complex_nonlinear():
+    """演示复杂非线性问题"""
+    print("\n" + "="*60)
+    print("复杂非线性问题演示（同心圆）")
+    print("="*60)
+    
+    # 生成同心圆数据
+    X, y = generate_circle_data(n_samples=400)
+    
+    # 分割训练集和测试集
+    n_train = 300
+    X_train, y_train = X[:n_train], y[:n_train]
+    X_test, y_test = X[n_train:], y[n_train:]
+    
+    # 标准化
+    mean = X_train.mean(axis=0)
+    std = X_train.std(axis=0)
+    X_train = (X_train - mean) / std
+    X_test = (X_test - mean) / std
+    
+    plot_data(X_train, y_train, "同心圆数据分布")
+    
+    # 1. 逻辑回归（应该完全失败）
+    print("\n1. 训练逻辑回归...")
+    logistic = LogisticRegression(learning_rate=0.1, n_iters=1000)
+    logistic.fit(X_train, y_train)
+    acc1 = evaluate_model(logistic, X_test, y_test, "逻辑回归")
+    plot_decision_boundary(logistic, X_train, y_train, "逻辑回归决策边界")
+    
+    # 2. 简单神经网络
+    print("\n2. 训练浅层神经网络...")
+    nn_shallow = NeuralNetwork(layers=[2, 10, 1], activation='tanh', 
+                              learning_rate=0.01, n_iters=2000)
+    nn_shallow.fit(X_train, y_train)
+    acc2 = evaluate_model(nn_shallow, X_test, y_test, "浅层神经网络")
+    plot_decision_boundary(nn_shallow, X_train, y_train, "浅层神经网络决策边界")
+    
+    # 3. 深层神经网络
+    print("\n3. 训练深层神经网络...")
+    nn_deep = NeuralNetwork(layers=[2, 20, 15, 10, 1], activation='relu', 
+                           learning_rate=0.01, n_iters=3000)
+    nn_deep.fit(X_train, y_train)
+    acc3 = evaluate_model(nn_deep, X_test, y_test, "深层神经网络")
+    plot_decision_boundary(nn_deep, X_train, y_train, "深层神经网络决策边界")
+    
+    print("\n" + "="*60)
+    print("复杂非线性问题性能比较:")
+    print(f"逻辑回归: {acc1:.4f} ← 线性模型完全失败")
+    print(f"浅层神经网络: {acc2:.4f}")
+    print(f"深层神经网络: {acc3:.4f} ← 表现最好")
+    print("="*60)
+
+# ==================== 9. 主函数 ====================
+
+def main():
+    """主函数"""
+    print("神经网络分类模型完全手搓实现（仅使用NumPy）")
+    print("="*60)
+    
+    # 演示1：线性分类
+    demo_linear_classification()
+    
+    # 演示2：非线性分类
+    demo_nonlinear_classification()
+    
+    # 演示3：多分类
+    demo_multiclass_classification()
+    
+    # 演示4：复杂非线性
+    demo_complex_nonlinear()
+    
+    print("\n" + "="*60)
+    print("演示完成！")
+    print("="*60)
+
+if __name__ == "__main__":
+    main()
